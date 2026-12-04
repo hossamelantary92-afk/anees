@@ -10,9 +10,21 @@
   "theme_color": "#103e31",
   "icons": [
     {
-      "src": "icon.svg",
+      "src": "anees-icon-v2.svg",
       "sizes": "any",
       "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "anees-icon-192-v2.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "anees-icon-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any"
     }
   ]
