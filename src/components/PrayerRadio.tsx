@@ -1,6 +1,6 @@
 import {formatCalendarDate,calendarPreference} from '../utils/calendar';
 import { storage } from '../utils/storage';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { MapPin, Radio, Play, Pause, Moon, Clock3, LocateFixed, Compass, CalendarClock, X, Sunrise, Sunset, MoonStar } from 'lucide-react';
 
 type Prayer = { name:string; key:string; time:string };
@@ -11,6 +11,23 @@ const CURRENT_LOCATION_LABEL = 'موقعي الحالي';
 const LOCATION_REQUEST_KEY = 'anees_prayer_location_requested';
 const COMPASS_INTRO_KEY = 'anees_compass_intro_seen';
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & {standalone?:boolean}).standalone === true;
+const isAppleMobile = () => /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+type RadioAudioSession = { type: string };
+
+function claimRadioPlaybackSession(): RadioAudioSession | null {
+  if (!isAppleMobile() || !isStandalone()) return null;
+  try {
+    const session = (navigator as Navigator & { audioSession?: RadioAudioSession }).audioSession;
+    if (session?.type !== 'auto') return null;
+    session.type = 'playback';
+    return session.type === 'playback' ? session : null;
+  } catch {
+    return null;
+  }
+}
+
 const prayerGlyphs:Record<string,ReactNode> = {
  Fajr: <><path d="M2 17h20M5 21h14M7 15a5 5 0 0 1 10 0M12 3v4M4 8l2 2M20 8l-2 2"/></>,
  Dhuhr: <><circle cx="12" cy="12" r="5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></>,
@@ -158,6 +175,17 @@ export function PrayerRadio(){
  const [loading,setLoading]=useState(false);
  const [sleep,setSleep]=useState(0);
  const audio=useRef<HTMLAudioElement>(null);
+ const radioPlaybackSession = useRef<RadioAudioSession | null>(null);
+ const releaseRadioPlaybackSession = useCallback(() => {
+   const session = radioPlaybackSession.current;
+   radioPlaybackSession.current = null;
+   try {
+     if (session?.type === 'playback') session.type = 'auto';
+   } catch {
+     // Playback remains usable when the browser rejects an Audio Session change.
+   }
+ }, []);
+ useEffect(() => releaseRadioPlaybackSession, [releaseRadioPlaybackSession]);
  const [calendar,setCalendar]=useState(()=>calendarPreference());
  useEffect(()=>{const update=()=>setCalendar(calendarPreference());window.addEventListener('anees-calendar-change',update);return()=>window.removeEventListener('anees-calendar-change',update);},[]);
  const [day,setDay]=useState(()=>dayKey(new Date(),'Asia/Riyadh'));
@@ -234,8 +262,7 @@ export function PrayerRadio(){
  },[prayerPanel]);
  useEffect(()=>{
    // iOS home-screen apps can open an unrelated PWA from Now Playing when custom MediaMetadata is supplied. Let WebKit own the native audio session there.
-   const appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-   if(!playing || !('mediaSession' in navigator) || (appleMobile && isStandalone()))return;
+   if(!playing || !('mediaSession' in navigator) || (isAppleMobile() && isStandalone()))return;
    const session=navigator.mediaSession;
    try{
      session.metadata=new MediaMetadata({title:'إذاعة القرآن الكريم من القاهرة',artist:'أنيس',album:'بث مباشر',artwork:[{src:new URL('anees-icon-192-v2.png',document.baseURI).href,sizes:'192x192',type:'image/png'},{src:new URL('anees-icon-512-v2.png',document.baseURI).href,sizes:'512x512',type:'image/png'}]});
@@ -246,7 +273,30 @@ export function PrayerRadio(){
    }catch{}
    return()=>{try{session.playbackState='none';session.metadata=null;session.setActionHandler('play',null);session.setActionHandler('pause',null);}catch{}};
  },[playing]);
- const toggle=async()=>{const a=audio.current;if(!a)return;if(!a.paused){a.pause();setPlaying(false);return;}setLoading(true);setError('');try{a.src=RADIO[0];await a.play();setPlaying(true);}catch{setError('تعذّر تشغيل الإذاعة حاليًا. قد يكون مصدر البث غير متاح.');setPlaying(false);}finally{setLoading(false);}};
+ const toggle = async () => {
+   const player = audio.current;
+   if (!player) return;
+   if (!player.paused) {
+     player.pause();
+     setPlaying(false);
+     return;
+   }
+   setLoading(true);
+   setError('');
+   try {
+     // Set the category before native playback starts and keep it available for lock-screen resume.
+     radioPlaybackSession.current ??= claimRadioPlaybackSession();
+     player.src = RADIO[0];
+     await player.play();
+     setPlaying(true);
+   } catch {
+     releaseRadioPlaybackSession();
+     setError('تعذّر تشغيل الإذاعة حاليًا. قد يكون مصدر البث غير متاح.');
+     setPlaying(false);
+   } finally {
+     setLoading(false);
+   }
+ };
  useEffect(()=>{if(!sleep)return;const id=window.setTimeout(()=>{audio.current?.pause();setPlaying(false);setSleep(0);},sleep*60000);return()=>clearTimeout(id);},[sleep]);
  const locationControl=<div className="anees-location anees-welcome-location" dir="rtl"><MapPin size={17} aria-hidden="true"/><select aria-label="اختر المدينة أو موقعي الحالي" value={mode==='auto'?'auto':loc.label} onChange={e=>{if(e.target.value==='auto'){locate();return;}const c=cities.find(x=>x.label===e.target.value);if(c)setManualCity(c);}}><option value="auto">موقعي الحالي</option>{cities.map(c=><option key={c.label} value={c.label}>{c.label}</option>)}</select><button type="button" onClick={locate} disabled={locating} title={locating?'جاري تحديد موقعك':'تحديث موقعي الحالي'} aria-label={locating?'جاري تحديد موقعك':'تحديث موقعي الحالي'} aria-busy={locating} className={locating||updatingPrayers?'anees-location-locating':''}><LocateFixed size={18}/></button></div>;
  return <><section className="anees-dashboard" dir="rtl" aria-label="مواقيت الصلاة وإذاعة القرآن">
@@ -261,7 +311,12 @@ export function PrayerRadio(){
  <g fill="#f3dca3" opacity=".6"><rect x="36" y="169" width="3" height="49"/><rect x="302" y="169" width="3" height="49"/><path d="M97 192h162v3H97z"/></g>
  </svg></div><div className="anees-next-text"><span>الصلاة القادمة</span><h2 className="anees-fixed-prayer">{next?.name || '—'}</h2><div className="anees-countdown"><Clock3 size={20}/><b dir="ltr" className="anees-fixed-timer">{next?countdown:'--:--:--'}</b></div></div></div>
  <div className="anees-times"><div className="anees-section-heading"><h2>مواقيت الصلاة اليوم</h2><span>{formatCalendarDate(new Date(now),calendar,{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:prayerTimeZone})}</span></div><div className="anees-prayer-grid">{names.map((n)=>{const t=times.find(x=>x.key===n.key);return <div className={`anees-prayer ${next?.key===n.key?'upcoming':''}`} key={n.key}><span className="anees-prayer-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{prayerGlyphs[n.key]}</svg></span><strong>{n.name}</strong><span dir="ltr">{t?.time || '--:--'}</span></div>;})}</div><div className="anees-prayer-tools"><button type="button" onClick={()=>setPrayerPanel('qibla')}><Compass size={19}/>اتجاه القبلة</button><button type="button" onClick={()=>setPrayerPanel('details')}><CalendarClock size={19}/>تفاصيل الصلاة</button></div><small>المواقيت حسابية وقد تختلف قليلًا عن تقويم المسجد المحلي.</small></div>
- <div className="anees-radio"><div className="anees-radio-heading"><Radio size={24}/><div><h2>إذاعة القرآن الكريم من القاهرة</h2><span>بث مباشر عبر الإنترنت</span></div></div><div className="anees-radio-controls"><button className="anees-play" onClick={toggle} disabled={loading} aria-label={playing?'إيقاف الإذاعة':'تشغيل الإذاعة'}>{playing?<Pause fill="currentColor"/>:<Play fill="currentColor"/>}</button><div className="anees-radio-wave" aria-hidden="true">▂ ▄ ▆ ▃ ▇ ▅ ▂ ▆ ▄ ▇ ▃ ▅ ▂ ▇ ▄ ▆ ▃ ▅ ▂ ▆</div><label><Moon size={15}/><select value={sleep} aria-label="مؤقت النوم" onChange={e=>setSleep(Number(e.target.value))}><option value={0}>مؤقت النوم</option><option value={15}>15 دقيقة</option><option value={30}>30 دقيقة</option><option value={60}>60 دقيقة</option></select></label></div><audio ref={audio} preload="none" onPause={()=>setPlaying(false)} onPlaying={()=>setPlaying(true)} onError={()=>{setPlaying(false);setError('تعذّر الاتصال ببث الإذاعة.');}} /></div>
+ <div className="anees-radio"><div className="anees-radio-heading"><Radio size={24}/><div><h2>إذاعة القرآن الكريم من القاهرة</h2><span>بث مباشر عبر الإنترنت</span></div></div><div className="anees-radio-controls"><button className="anees-play" onClick={toggle} disabled={loading} aria-label={playing?'إيقاف الإذاعة':'تشغيل الإذاعة'}>{playing?<Pause fill="currentColor"/>:<Play fill="currentColor"/>}</button><div className="anees-radio-wave" aria-hidden="true">▂ ▄ ▆ ▃ ▇ ▅ ▂ ▆ ▄ ▇ ▃ ▅ ▂ ▇ ▄ ▆ ▃ ▅ ▂ ▆</div><label><Moon size={15}/><select value={sleep} aria-label="مؤقت النوم" onChange={e=>setSleep(Number(e.target.value))}><option value={0}>مؤقت النوم</option><option value={15}>15 دقيقة</option><option value={30}>30 دقيقة</option><option value={60}>60 دقيقة</option></select></label></div><audio ref={audio} preload="none"
+   onPause={() => setPlaying(false)}
+   onPlaying={() => setPlaying(true)}
+   onEnded={() => { releaseRadioPlaybackSession(); setPlaying(false); }}
+   onError={() => { releaseRadioPlaybackSession(); setPlaying(false); setError('تعذّر الاتصال ببث الإذاعة.'); }}
+ /></div>
  {error&&<p className="anees-error" role="status">{error}</p>}
  </section>
  {prayerPanel&&<div className="anees-prayer-modal-backdrop" onClick={()=>setPrayerPanel(null)}>
