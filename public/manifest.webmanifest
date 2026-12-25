@@ -3,8 +3,8 @@
   "short_name": "أنيس",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/?app=anees-v3",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#f8f1e5",
   "theme_color": "#103e31",
@@ -28,5 +28,5 @@
       "purpose": "any"
     }
   ],
-  "id": "./"
+  "id": "/anees-app-v3"
 }
