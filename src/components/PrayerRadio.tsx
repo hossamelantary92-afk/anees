@@ -1,6 +1,6 @@
 import {formatCalendarDate,calendarPreference} from '../utils/calendar';
 import { storage } from '../utils/storage';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MapPin, Radio, Play, Pause, Moon, Clock3, LocateFixed, Compass, CalendarClock, X, Sunrise, Sunset, MoonStar } from 'lucide-react';
 
 type Prayer = { name:string; key:string; time:string };
@@ -9,6 +9,15 @@ const RADIO = ['https://stream.radiojar.com/8s5u5tpdtwzuv'];
 const cities = [{label:'الرياض',lat:24.7136,lon:46.6753},{label:'مكة المكرمة',lat:21.3891,lon:39.8579},{label:'المدينة المنورة',lat:24.5247,lon:39.5692},{label:'جدة',lat:21.4858,lon:39.1925},{label:'القاهرة',lat:30.0444,lon:31.2357},{label:'الإسكندرية',lat:31.2001,lon:29.9187}];
 const CURRENT_LOCATION_LABEL = 'موقعي الحالي';
 const LOCATION_REQUEST_KEY = 'anees_prayer_location_requested';
+const COMPASS_INTRO_KEY = 'anees_compass_intro_seen';
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & {standalone?:boolean}).standalone === true;
+const prayerGlyphs:Record<string,ReactNode> = {
+ Fajr: <><path d="M2 17h20M5 21h14M7 15a5 5 0 0 1 10 0M12 3v4M4 8l2 2M20 8l-2 2"/></>,
+ Dhuhr: <><circle cx="12" cy="12" r="5"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></>,
+ Asr: <><circle cx="14" cy="9" r="4"/><path d="M14 2v1M21 9h1M7 9H6M19 4l-1 1M9 4l1 1M3 17h18M6 21h12"/></>,
+ Maghrib: <><path d="M2 16h20M5 20h14M7 14a5 5 0 0 1 10 0M12 3v3M4 8l2 2M20 8l-2 2M10 10l2 2 2-2"/></>,
+ Isha: <><path d="M13 3a9 9 0 1 0 8 13A8 8 0 0 1 13 3ZM19 2v6M16 5h6"/></>,
+};
 const saved = () => {try {const value=JSON.parse(storage.getItem('anees_prayer_location') || 'null');return value && typeof value.lat==='number' && typeof value.lon==='number' && typeof value.label==='string'?value:null;}catch{return null;}};
 const locationMode = (): 'auto'|'manual' => storage.getItem('anees_prayer_location_mode')==='manual'?'manual':'auto';
 // Convert a city's wall-clock prayer time into an absolute instant, including DST.
@@ -55,6 +64,11 @@ export function PrayerRadio(){
  const [locationError,setLocationError]=useState('');
  const [prayerPanel,setPrayerPanel]=useState<'qibla'|'details'|null>(null);
  const [noPrayerOpen,setNoPrayerOpen]=useState(false);
+ useEffect(()=>{
+   if(!isStandalone() || storage.getItem(COMPASS_INTRO_KEY)==='1')return;
+   storage.setItem(COMPASS_INTRO_KEY,'1');
+   setPrayerPanel('qibla');
+ },[]);
  const [compassHeading,setCompassHeading]=useState<number|null>(null);
  const [compassMessage,setCompassMessage]=useState('');
  const lastAlignmentRef=useRef(false);
@@ -68,6 +82,7 @@ export function PrayerRadio(){
    return()=>{window.removeEventListener('deviceorientation',handler,true);};
  },[prayerPanel]);
  const askCompass=async()=>{
+   if(typeof DeviceOrientationEvent==='undefined'){setCompassMessage('بوصلة الهاتف غير مدعومة؛ زاوية القبلة من الشمال متاحة.');return;}
    const orientation=DeviceOrientationEvent as typeof DeviceOrientationEvent & {requestPermission?:()=>Promise<'granted'|'denied'>};
    if(typeof orientation.requestPermission!=='function'){setCompassMessage('لو البوصلة مش بتتحرك، استخدم زاوية القبلة من الشمال.');return;}
    try{
@@ -232,7 +247,7 @@ export function PrayerRadio(){
  <g fill="#143d32" opacity=".87"><path d="M147 258v-44c0-16 14-30 31-30s31 14 31 30v44z"/><path d="M84 232v-19c0-9 7-17 16-17s16 8 16 17v19zM228 232v-19c0-9 7-17 16-17s16 8 16 17v19z"/><path d="M38 153v-17c0-4 4-8 7-8s7 4 7 8v17zM296 146v-15c0-4 3-7 6-7s6 3 6 7v15z"/></g>
  <g fill="#f3dca3" opacity=".6"><rect x="36" y="169" width="3" height="49"/><rect x="302" y="169" width="3" height="49"/><path d="M97 192h162v3H97z"/></g>
  </svg></div><div className="anees-next-text"><span>الصلاة القادمة</span><h2 className="anees-fixed-prayer">{next?.name || '—'}</h2><div className="anees-countdown"><Clock3 size={20}/><b dir="ltr" className="anees-fixed-timer">{next?countdown:'--:--:--'}</b></div></div></div>
- <div className="anees-times"><div className="anees-section-heading"><h2>مواقيت الصلاة اليوم</h2><span>{formatCalendarDate(new Date(now),calendar,{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:prayerTimeZone})}</span></div><div className="anees-prayer-grid">{names.map((n,i)=>{const t=times.find(x=>x.key===n.key);return <div className={`anees-prayer ${next?.key===n.key?'upcoming':''}`} key={n.key}><span className="anees-prayer-icon">{['☾','☀','☼','◒','☽'][i]}</span><strong>{n.name}</strong><span dir="ltr">{t?.time || '--:--'}</span></div>;})}</div><div className="anees-prayer-tools"><button type="button" onClick={()=>setPrayerPanel('qibla')}><Compass size={19}/>اتجاه القبلة</button><button type="button" onClick={()=>setPrayerPanel('details')}><CalendarClock size={19}/>تفاصيل الصلاة</button></div><small>المواقيت حسابية وقد تختلف قليلًا عن تقويم المسجد المحلي.</small></div>
+ <div className="anees-times"><div className="anees-section-heading"><h2>مواقيت الصلاة اليوم</h2><span>{formatCalendarDate(new Date(now),calendar,{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:prayerTimeZone})}</span></div><div className="anees-prayer-grid">{names.map((n)=>{const t=times.find(x=>x.key===n.key);return <div className={`anees-prayer ${next?.key===n.key?'upcoming':''}`} key={n.key}><span className="anees-prayer-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{prayerGlyphs[n.key]}</svg></span><strong>{n.name}</strong><span dir="ltr">{t?.time || '--:--'}</span></div>;})}</div><div className="anees-prayer-tools"><button type="button" onClick={()=>setPrayerPanel('qibla')}><Compass size={19}/>اتجاه القبلة</button><button type="button" onClick={()=>setPrayerPanel('details')}><CalendarClock size={19}/>تفاصيل الصلاة</button></div><small>المواقيت حسابية وقد تختلف قليلًا عن تقويم المسجد المحلي.</small></div>
  <div className="anees-radio"><div className="anees-radio-heading"><Radio size={24}/><div><h2>إذاعة القرآن الكريم من القاهرة</h2><span>بث مباشر عبر الإنترنت</span></div></div><div className="anees-radio-controls"><button className="anees-play" onClick={toggle} disabled={loading} aria-label={playing?'إيقاف الإذاعة':'تشغيل الإذاعة'}>{playing?<Pause fill="currentColor"/>:<Play fill="currentColor"/>}</button><div className="anees-radio-wave" aria-hidden="true">▂ ▄ ▆ ▃ ▇ ▅ ▂ ▆ ▄ ▇ ▃ ▅ ▂ ▇ ▄ ▆ ▃ ▅ ▂ ▆</div><label><Moon size={15}/><select value={sleep} aria-label="مؤقت النوم" onChange={e=>setSleep(Number(e.target.value))}><option value={0}>مؤقت النوم</option><option value={15}>15 دقيقة</option><option value={30}>30 دقيقة</option><option value={60}>60 دقيقة</option></select></label></div><audio ref={audio} preload="none" onPause={()=>setPlaying(false)} onPlaying={()=>setPlaying(true)} onError={()=>{setPlaying(false);setError('تعذّر الاتصال ببث الإذاعة.');}} /></div>
  {error&&<p className="anees-error" role="status">{error}</p>}
  </section>
