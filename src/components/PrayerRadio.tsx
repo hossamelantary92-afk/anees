@@ -233,7 +233,9 @@ export function PrayerRadio(){
    return()=>document.removeEventListener('keydown',onKey);
  },[prayerPanel]);
  useEffect(()=>{
-   if(!playing || !('mediaSession' in navigator))return;
+   // iOS home-screen apps can open an unrelated PWA from Now Playing when custom MediaMetadata is supplied. Let WebKit own the native audio session there.
+   const appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+   if(!playing || !('mediaSession' in navigator) || (appleMobile && isStandalone()))return;
    const session=navigator.mediaSession;
    try{
      session.metadata=new MediaMetadata({title:'إذاعة القرآن الكريم من القاهرة',artist:'أنيس',album:'بث مباشر',artwork:[{src:new URL('anees-icon-192-v2.png',document.baseURI).href,sizes:'192x192',type:'image/png'},{src:new URL('anees-icon-512-v2.png',document.baseURI).href,sizes:'512x512',type:'image/png'}]});
