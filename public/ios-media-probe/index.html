@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132a38">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Media Probe">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon.png">
+  <title>Media Probe</title>
+  <style>
+    body { max-width: 36rem; margin: 3rem auto; padding: 0 1rem; font: 17px/1.65 system-ui, sans-serif; color: #132a38; }
+    audio { display: block; width: 100%; margin: 1rem 0; }
+    pre { padding: 1rem; background: #edf2f5; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1 dir="ltr">Media Probe</h1>
+  <p>شغّل النغمة، اقفل الشاشة، استنى ١٥ ثانية، وافتح بالسحب من آخر الشاشة.</p>
+  <p id="mode"></p>
+  <audio controls loop preload="none" src="signal.wav"></audio>
+  <pre id="trace" dir="ltr" aria-label="Lifecycle log"></pre>
+  <script>
+    (() => {
+      const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      const worker = () => Boolean(navigator.serviceWorker?.controller);
+      const mode = document.querySelector('#mode');
+      mode.textContent = standalone ? 'شغّال كتطبيق من الشاشة الرئيسية' : 'افتح التطبيق من أيقونة الشاشة الرئيسية';
+      const audio = document.querySelector('audio');
+      const trace = document.querySelector('#trace');
+      const key = 'ios-media-probe:2026-12-25';
+      let entries = [];
+      try {
+        const saved = JSON.parse(localStorage.getItem(key) || '[]');
+        if (Array.isArray(saved)) entries = saved.filter(entry => typeof entry === 'string').slice(-32);
+      } catch {}
+      const instance = Date.now().toString(36);
+      function record(event) {
+        const time = new Date().toISOString().slice(11, 23);
+        entries.push(time + ' ' + instance + ' ' + event + ' [' + document.visibilityState +
+          ', ' + (audio.paused ? 'paused' : 'unpaused') + ', ' + audio.currentTime.toFixed(2) + 's]');
+        entries = entries.slice(-32);
+        trace.textContent = entries.join('\n');
+        try { localStorage.setItem(key, JSON.stringify(entries)); } catch {}
+      }
+      record('boot standalone=' + standalone + ' worker=' + worker() +
+        ' navigation=' + (performance.getEntriesByType('navigation')[0]?.type || 'unknown'));
+      for (const type of ['pageshow', 'pagehide']) {
+        window.addEventListener(type, event => record(type + ' persisted=' + event.persisted + ' worker=' + worker()));
+      }
+      document.addEventListener('visibilitychange', () => record('visibilitychange'));
+      navigator.serviceWorker?.addEventListener('controllerchange', () => record('controllerchange worker=' + worker()));
+      for (const type of ['play', 'playing', 'pause', 'waiting', 'error', 'ended']) {
+        audio.addEventListener(type, () => record(type + (audio.error ? ' code=' + audio.error.code : '')));
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "Media Probe",
+  "short_name": "Media Probe",
+  "id": "/ios-media-probe",
+  "start_url": "/ios-media-probe/index.html",
+  "scope": "/ios-media-probe/",
+  "display": "standalone",
+  "theme_color": "#132a38",
+  "background_color": "#ffffff",
+  "icons": [{ "src": "icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }]
+}
