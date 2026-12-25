@@ -19,6 +19,12 @@
   <h1 dir="ltr">Media Probe</h1>
   <p>شغّل النغمة، اقفل الشاشة، استنى ١٥ ثانية، وافتح بالسحب من آخر الشاشة.</p>
   <p id="mode"></p>
+  <label for="session-type">Audio Session</label>
+  <select id="session-type" aria-describedby="session-status" disabled>
+    <option value="auto">auto</option>
+    <option value="playback">playback</option>
+  </select>
+  <p id="session-status" role="status"></p>
   <audio controls loop preload="none" src="signal.wav"></audio>
   <pre id="trace" dir="ltr" aria-label="Lifecycle log"></pre>
   <script>
@@ -29,6 +35,9 @@
       mode.textContent = standalone ? 'شغّال كتطبيق من الشاشة الرئيسية' : 'افتح التطبيق من أيقونة الشاشة الرئيسية';
       const audio = document.querySelector('audio');
       const trace = document.querySelector('#trace');
+      const session = navigator.audioSession;
+      const sessionType = document.querySelector('#session-type');
+      const sessionStatus = document.querySelector('#session-status');
       const key = 'ios-media-probe:2026-12-25';
       let entries = [];
       try {
@@ -46,13 +55,34 @@
       }
       record('boot standalone=' + standalone + ' worker=' + worker() +
         ' navigation=' + (performance.getEntriesByType('navigation')[0]?.type || 'unknown'));
+      if (session) {
+        sessionType.value = session.type;
+        sessionType.disabled = false;
+        sessionStatus.textContent = 'Audio Session: ' + session.type;
+        sessionType.addEventListener('change', () => {
+          const requested = sessionType.value;
+          try {
+            session.type = requested;
+          } catch (error) {
+            record('audio-session error=' + error.name);
+          }
+          sessionType.value = session.type;
+          sessionStatus.textContent = 'Audio Session: ' + session.type +
+            (session.type === requested ? '' : ' · تعذّر تطبيق الاختيار');
+          record('audio-session requested=' + requested + ' actual=' + session.type + ' state=' + session.state);
+        });
+        session.addEventListener('statechange', () => record('audio-session type=' + session.type + ' state=' + session.state));
+      } else {
+        sessionStatus.textContent = 'Audio Session API مش متاحة على الجهاز ده';
+      }
       for (const type of ['pageshow', 'pagehide']) {
         window.addEventListener(type, event => record(type + ' persisted=' + event.persisted + ' worker=' + worker()));
       }
       document.addEventListener('visibilitychange', () => record('visibilitychange'));
       navigator.serviceWorker?.addEventListener('controllerchange', () => record('controllerchange worker=' + worker()));
       for (const type of ['play', 'playing', 'pause', 'waiting', 'error', 'ended']) {
-        audio.addEventListener(type, () => record(type + (audio.error ? ' code=' + audio.error.code : '')));
+        audio.addEventListener(type, () => record(type + (audio.error ? ' code=' + audio.error.code : '') +
+          (session ? ' audio-session=' + session.type + '/' + session.state : '')));
       }
     })();
   </script>
