@@ -232,7 +232,18 @@ export function PrayerRadio(){
    document.addEventListener('keydown',onKey);
    return()=>document.removeEventListener('keydown',onKey);
  },[prayerPanel]);
- useEffect(()=>{if(!('mediaSession' in navigator))return;try{navigator.mediaSession.metadata=new MediaMetadata({title:'إذاعة القرآن الكريم من القاهرة',artist:'أنيس',album:'بث مباشر'});navigator.mediaSession.setActionHandler('play',()=>{const a=audio.current;if(a)void a.play().catch(()=>{});});navigator.mediaSession.setActionHandler('pause',()=>{audio.current?.pause();});}catch{}return()=>{try{navigator.mediaSession.setActionHandler('play',null);navigator.mediaSession.setActionHandler('pause',null);}catch{}};},[]);
+ useEffect(()=>{
+   if(!playing || !('mediaSession' in navigator))return;
+   const session=navigator.mediaSession;
+   try{
+     session.metadata=new MediaMetadata({title:'إذاعة القرآن الكريم من القاهرة',artist:'أنيس',album:'بث مباشر',artwork:[{src:new URL('anees-icon-192-v2.png',document.baseURI).href,sizes:'192x192',type:'image/png'},{src:new URL('anees-icon-512-v2.png',document.baseURI).href,sizes:'512x512',type:'image/png'}]});
+     session.playbackState='playing';
+     session.setActionHandler('play',()=>{const a=audio.current;if(a)void a.play().catch(()=>{});});
+     session.setActionHandler('pause',()=>{audio.current?.pause();});
+     for(const action of ['seekbackward','seekforward','seekto','previoustrack','nexttrack'] as MediaSessionAction[]){try{session.setActionHandler(action,null);}catch{}}
+   }catch{}
+   return()=>{try{session.playbackState='none';session.metadata=null;session.setActionHandler('play',null);session.setActionHandler('pause',null);}catch{}};
+ },[playing]);
  const toggle=async()=>{const a=audio.current;if(!a)return;if(!a.paused){a.pause();setPlaying(false);return;}setLoading(true);setError('');try{a.src=RADIO[0];await a.play();setPlaying(true);}catch{setError('تعذّر تشغيل الإذاعة حاليًا. قد يكون مصدر البث غير متاح.');setPlaying(false);}finally{setLoading(false);}};
  useEffect(()=>{if(!sleep)return;const id=window.setTimeout(()=>{audio.current?.pause();setPlaying(false);setSleep(0);},sleep*60000);return()=>clearTimeout(id);},[sleep]);
  const locationControl=<div className="anees-location anees-welcome-location" dir="rtl"><MapPin size={17} aria-hidden="true"/><select aria-label="اختر المدينة أو موقعي الحالي" value={mode==='auto'?'auto':loc.label} onChange={e=>{if(e.target.value==='auto'){locate();return;}const c=cities.find(x=>x.label===e.target.value);if(c)setManualCity(c);}}><option value="auto">موقعي الحالي</option>{cities.map(c=><option key={c.label} value={c.label}>{c.label}</option>)}</select><button type="button" onClick={locate} disabled={locating} title={locating?'جاري تحديد موقعك':'تحديث موقعي الحالي'} aria-label={locating?'جاري تحديد موقعك':'تحديث موقعي الحالي'} aria-busy={locating} className={locating||updatingPrayers?'anees-location-locating':''}><LocateFixed size={18}/></button></div>;
